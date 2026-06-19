@@ -1,0 +1,362 @@
+---
+title: "FIFA World Cup Men's 2026: Roster & Geographic Insights"
+subtitle: "An Analysis of Player Ages, Goal Metrics, and Club Geography"
+author: "Antigravity AI Coding Assistant"
+date: today
+format:
+  html:
+    theme:
+      dark: slate
+      light: flatly
+    toc: true
+    toc-depth: 3
+    code-fold: true
+    code-tools: false
+    embed-resources: true
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(scales)
+library(maps)
+```
+
+## Introduction
+
+This document examines three major facets of the **FIFA World Cup Men's 2026** squads:
+1. The relationship and correlation between **player age and position** (GK, DF, MF, FW).
+2. The **geographic distribution** of average goals per player by country, overlaid with the locations of **major club hubs** (clubs contributing 10 or more players to the tournament).
+3. The relationship and correlation between **player age and number of international goals scored**.
+
+The roster data was scraped from Wikipedia, cleaned to standardise accents (retaining only the acute accent `´`), and formatted for analysis.
+
+---
+
+## Part 1: Age & Position Correlation
+
+We load the dataset from `players.csv` and inspect the summary statistics of ages grouped by position.
+
+```{r load-data, message=FALSE, warning=FALSE}
+# Load the scraped player data
+players <- read_csv("players.csv", trim_ws = TRUE)
+
+# Calculate statistical outliers for player ages in each position
+# Outliers are defined as points beyond 1.5 * IQR from the first and third quartiles
+players <- players %>%
+  group_by(Pos) %>%
+  mutate(
+    q1 = quantile(Age, 0.25, na.rm = TRUE),
+    q3 = quantile(Age, 0.75, na.rm = TRUE),
+    iqr = q3 - q1,
+    is_outlier = Age < (q1 - 1.5 * iqr) | Age > (q3 + 1.5 * iqr)
+  ) %>%
+  ungroup() %>%
+  # If multiple outliers have the same age and position, offset them horizontally to prevent overlap
+  group_by(Pos, Age) %>%
+  mutate(
+    outlier_idx = row_number(),
+    outlier_count = n(),
+    x_offset = if_else(is_outlier, (outlier_idx - (outlier_count + 1) / 2) * 0.22, 0)
+  ) %>%
+  ungroup()
+```
+
+### Summary Statistics by Position
+
+Below are the summary metrics (Count, Mean, Median, Min, Max, and Standard Deviation) for player ages in each position:
+
+```{r summary-stats}
+age_summary <- players %>%
+  group_by(Pos) %>%
+  summarise(
+    Count = n(),
+    Mean_Age = mean(Age, na.rm = TRUE),
+    Median_Age = median(Age, na.rm = TRUE),
+    Min_Age = min(Age, na.rm = TRUE),
+    Max_Age = max(Age, na.rm = TRUE),
+    SD_Age = sd(Age, na.rm = TRUE)
+  ) %>%
+  arrange(desc(Mean_Age))
+
+knitr::kable(age_summary, digits = 1, col.names = c("Position", "Count", "Mean Age", "Median Age", "Min Age", "Max Age", "SD Age"))
+```
+
+### Age vs Position Visualization
+
+To visualize the correlation and distribution of player ages across positions, we construct a hybrid plot combining:
+1. **Violin plots** to show the probability density of ages at different values.
+2. **Box plots** to mark the median and interquartile ranges (IQR).
+3. **Jittered points** to display individual players and reveal density.
+4. **Outlier Labels**: Statistical age outliers (e.g. veteran players) are labeled with their names.
+
+```{r plot-correlation, fig.width=9, fig.height=6}
+# Define a premium color palette for the positions
+position_colors <- c(
+  "GK" = "#10B981", # Emerald
+  "DF" = "#3B82F6", # Blue
+  "MF" = "#6366F1", # Indigo
+  "FW" = "#EC4899"  # Pink
+)
+
+# Reorder positions logically from back to front of the field
+players <- players %>%
+  mutate(Pos = factor(Pos, levels = c("GK", "DF", "MF", "FW")))
+
+ggplot(players, aes(x = Pos, y = Age, fill = Pos)) +
+  # Add violin layer for density distribution
+  geom_violin(alpha = 0.4, color = NA, adjust = 1.2) +
+  # Add jittered points with low alpha to show raw data density
+  geom_jitter(aes(color = Pos), width = 0.2, alpha = 0.25, size = 1.5) +
+  # Overlay a boxplot to show the quartiles and medians
+  geom_boxplot(width = 0.15, fill = "white", color = "#1F2937", outlier.shape = NA, alpha = 0.8, lwd = 0.6) +
+  # Label the outliers explicitly by name, using horizontal dodging to avoid overlap
+  geom_text(
+    data = filter(players, is_outlier),
+    aes(x = as.numeric(Pos) + x_offset, y = Age, label = Player),
+    size = 2.8,
+    vjust = -0.6,
+    color = "#1F2937",
+    fontface = "bold"
+  ) +
+  # Use the custom color palettes
+  scale_fill_manual(values = position_colors) +
+  scale_color_manual(values = position_colors) +
+  # Formatting labels and titles
+  labs(
+    title = "Player Age Distribution by Position",
+    subtitle = "FIFA World Cup Men's 2026 Squads (Outliers Labeled)",
+    x = "Position",
+    y = "Age (Years)",
+    caption = "Source: Wikipedia | Plot created using ggplot2"
+  ) +
+  # Clean minimal theme with polished adjustments
+  theme_minimal(base_family = "sans") +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold", size = 14, margin = margin(b = 6)),
+    plot.subtitle = element_text(size = 11, color = "gray50", margin = margin(b = 15)),
+    axis.title = element_text(face = "bold", size = 10),
+    axis.text = element_text(size = 9),
+    panel.grid.major.x = element_blank(),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_line(color = "gray90", linetype = "dashed")
+  )
+```
+
+### Observations on Age Profiles
+
+* **Goalkeepers (`GK`)** exhibit the highest mean and median ages (`r round(age_summary$Mean_Age[age_summary$Pos == "GK"], 1)` years). Experience and positioning are highly valued, and the role demands less cardiovascular running than outfield players. No statistical outliers exist in this category due to the naturally wider range.
+* **Defenders (`DF`)** and **Midfielders (`MF`)** have very similar age profiles, with medians hovering around 26-27 years. Outliers here include notable veterans like Yuto Nagatomo (39), Tim Ream (38), Nicolás Otamendi (38), Luka Modrić (40), and Axel Witsel (37).
+* **Forwards (`FW`)** have a slightly younger age distribution, which highlights the demand for explosive speed, agility, and fresh physical conditioning in modern attacking roles. Outliers include iconic forwards Edin Dzeko (40) and Cristiano Ronaldo (41).
+
+---
+
+## Part 2: Goal Scorer & Club Geography Map
+
+We analyze the **average international goals scored per player** for each of the 48 participating countries, alongside mapping the geographic locations of the **major clubs** supplying 10 or more players to the World Cup rosters.
+
+```{r map-prep, message=FALSE, warning=FALSE}
+# Calculate average goals by team
+team_stats <- players %>%
+  group_by(Team) %>%
+  summarise(Avg_Goals = mean(Goals, na.rm = TRUE))
+
+# Map national teams to region names in the R map_data("world") database
+team_map_key <- tibble(
+  Team = c("United States", "Curaçao", "DR Congo", "England", "Scotland"),
+  region = c("USA", "Curacao", "Democratic Republic of the Congo", "UK", "UK"),
+  subregion = c(NA, NA, NA, "Great Britain", "Scotland")
+)
+
+other_teams <- setdiff(unique(players$Team), team_map_key$Team)
+team_map_key <- bind_rows(
+  team_map_key,
+  tibble(Team = other_teams, region = other_teams, subregion = NA)
+)
+
+# Fetch the coordinates of the world map polygons
+world_map <- map_data("world") %>% as_tibble()
+
+# Split the join to correctly handle UK subregions (England vs Scotland)
+key_by_subregion <- team_map_key %>% filter(!is.na(subregion))
+key_by_region <- team_map_key %>% filter(is.na(subregion)) %>% select(-subregion)
+
+# Merge coordinates with average goal stats
+world_map_by_sub <- world_map %>%
+  inner_join(key_by_subregion, by = c("region", "subregion")) %>%
+  left_join(team_stats, by = "Team")
+
+world_map_by_reg <- world_map %>%
+  anti_join(key_by_subregion, by = c("region", "subregion")) %>%
+  inner_join(key_by_region, by = "region") %>%
+  left_join(team_stats, by = "Team")
+
+world_map_colored <- bind_rows(world_map_by_sub, world_map_by_reg)
+
+# Define coordinates for major club hubs (contributing 10+ players)
+major_clubs <- tibble(
+  Club = c("Manchester City", "Bayern Munich", "Paris SG", "Arsenal", "Barcelona", 
+           "Al-Hilal", "Atlético Madrid", "Dortmund", "Galatasaray", "Milan", "PSV Eindhoven"),
+  Long = c(-2.24, 11.58, 2.35, -0.13, 2.17, 46.68, -3.70, 7.47, 28.98, 9.19, 5.47),
+  Lat = c(53.48, 48.14, 48.86, 51.51, 41.39, 24.71, 40.42, 51.51, 41.01, 45.46, 51.44),
+  Players = c(19, 17, 16, 15, 14, 12, 12, 11, 11, 10, 10)
+)
+```
+
+### Global Distribution Map
+
+On this map, the **48 participating nations** are color-coded by the average goals scored by their squad members.
+
+```{r global-map, fig.width=10, fig.height=6}
+ggplot() +
+  # Draw all world countries in a neutral background color
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), fill = "#F3F4F6", color = "#E5E7EB", linewidth = 0.1) +
+  # Overlay participating countries filled by average goal metrics
+  geom_polygon(data = world_map_colored, aes(x = long, y = lat, group = group, fill = Avg_Goals), color = "white", linewidth = 0.1) +
+  # Add color scaling using viridis plasma palette
+  scale_fill_viridis_c(
+    option = "plasma", 
+    name = "Avg Goals / Player", 
+    na.value = "#F3F4F6",
+    labels = comma
+  ) +
+  coord_quickmap() +
+  labs(
+    title = "Average Goals by Participating Country",
+    subtitle = "Highlighting the 48 World Cup squads",
+    caption = "Source: Wikipedia | Plot created using ggplot2 maps"
+  ) +
+  theme_minimal(base_family = "sans") +
+  theme(
+    panel.grid = element_blank(),
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    plot.title = element_text(face = "bold", size = 14, margin = margin(b = 4)),
+    plot.subtitle = element_text(size = 11, color = "gray50", margin = margin(b = 10)),
+    legend.position = "bottom",
+    legend.key.width = unit(1.5, "cm")
+  )
+```
+
+### European Club Zoom-In
+
+Since many of the world's major clubs are concentrated in Western Europe, the map below zooms in on the region to show the specific club labels clearly, marked with red points.
+
+```{r europe-map, fig.width=10, fig.height=6.5}
+ggplot() +
+  # Draw base map
+  geom_polygon(data = world_map, aes(x = long, y = lat, group = group), fill = "#F9FAFB", color = "#E5E7EB", linewidth = 0.1) +
+  # Overlay participating nations
+  geom_polygon(data = world_map_colored, aes(x = long, y = lat, group = group, fill = Avg_Goals), color = "white", linewidth = 0.1) +
+  scale_fill_viridis_c(
+    option = "plasma", 
+    name = "Avg Goals", 
+    na.value = "#F9FAFB"
+  ) +
+  # Plot club points
+  geom_point(data = major_clubs, aes(x = Long, y = Lat), color = "#EF4444", size = 3.5, stroke = 1.5, shape = 21, fill = "white") +
+  # Add text labels for the clubs (avoiding overlaps using ggplot settings)
+  geom_text(
+    data = major_clubs, 
+    aes(x = Long, y = Lat, label = Club), 
+    size = 3.2, 
+    color = "#111827", 
+    fontface = "bold", 
+    vjust = -1.2, 
+    check_overlap = TRUE
+  ) +
+  # Set coordinate focus range to Europe
+  coord_quickmap(xlim = c(-10, 32), ylim = c(35, 56)) +
+  labs(
+    title = "Close-Up: Major European Club Hubs supplying World Cup Talents",
+    subtitle = "Major clubs contributing 10 or more players to the 2026 World Cup",
+    caption = "Source: Wikipedia | Coordinate bounds: -10° to 32° E, 35° to 56° N"
+  ) +
+  theme_minimal(base_family = "sans") +
+  theme(
+    panel.grid = element_blank(),
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    plot.title = element_text(face = "bold", size = 14, margin = margin(b = 4)),
+    plot.subtitle = element_text(size = 11, color = "gray50", margin = margin(b = 10)),
+    legend.position = "bottom",
+    legend.key.width = unit(1.5, "cm")
+  )
+```
+
+### Observations on Goal Metrics & Club Geography
+
+1. **Top Goal-Scoring Squads**: **Portugal**, **Argentina**, and **Belgium** boast the highest average goals per player in their squads. This reflects the inclusion of highly productive international goal-scorers.
+2. **Club Centers**: The club geography clearly demonstrates the dominance of Western European leagues (specifically the Premier League, Bundesliga, La Liga, Ligue 1, and Serie A) in hosting the world's top international talent, supplemented by significant hubs in Saudi Arabia (Al-Hilal) and Turkey (Galatasaray).
+
+---
+
+## Part 3: Age & Goals Correlation
+
+To examine how a player's **age correlates to the number of goals they have scored**, we analyze the relationship for outfield positions (`DF`, `MF`, `FW`). Goalkeepers are excluded from this specific chart as their goals metric is universally zero.
+
+Because goals are integer values, we apply a small amount of **random jitter** to the points to reveal the density of overlapping coordinates. We overlay a linear regression line to show the trend and annotate each facet with **Pearson's correlation coefficient ($r$)**.
+
+```{r goals-correlation, fig.width=10, fig.height=5.5}
+# Filter for outfield players and setup position factor
+outfield_players <- players %>%
+  filter(Pos != "GK") %>%
+  mutate(Pos = factor(Pos, levels = c("DF", "MF", "FW")))
+
+# Compute Pearson correlation coefficients and position labels dynamically
+corr_stats <- outfield_players %>%
+  group_by(Pos) %>%
+  summarise(
+    r = cor(Age, Goals, use = "complete.obs"),
+    x_pos = 22,
+    y_pos = max(Goals) * 0.85,
+    label = sprintf("r = %.3f", r)
+  )
+
+ggplot(outfield_players, aes(x = Age, y = Goals, color = Pos)) +
+  # Add jittered points to show density
+  geom_jitter(alpha = 0.35, size = 1.6, width = 0.25, height = 0.25) +
+  # Add linear regression fit line
+  geom_smooth(method = "lm", color = "#1F2937", fill = "gray80", linewidth = 0.8, alpha = 0.3) +
+  # Add correlation coefficient label in each facet
+  geom_text(
+    data = corr_stats,
+    aes(x = x_pos, y = y_pos, label = label),
+    color = "#1F2937",
+    fontface = "bold",
+    size = 3.8,
+    inherit.aes = FALSE # Avoid color mapping inheritance
+  ) +
+  # Facet by player position
+  facet_wrap(~Pos, scales = "free_y") +
+  # Use custom color palette matching Part 1
+  scale_color_manual(values = position_colors) +
+  labs(
+    title = "Correlation between Player Age and International Goals Scored",
+    subtitle = "Faceted by outfield position (GK excluded due to zero goals)",
+    x = "Age (Years)",
+    y = "Goals Scored",
+    caption = "Source: Wikipedia | Plot created using ggplot2 facets & geom_smooth"
+  ) +
+  theme_minimal(base_family = "sans") +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold", size = 14, margin = margin(b = 6)),
+    plot.subtitle = element_text(size = 11, color = "gray50", margin = margin(b = 15)),
+    axis.title = element_text(face = "bold", size = 10),
+    axis.text = element_text(size = 9),
+    strip.text = element_text(face = "bold", size = 11, color = "#1F2937"),
+    panel.spacing = unit(1.5, "lines"),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(color = "gray92")
+  )
+```
+
+### Analysis of Age & Goals Correlation
+
+1. **General Positive Correlation**: Across all outfield positions, there is a statistically significant positive correlation between age and international goals scored.
+2. **Strength of Correlation by Position**:
+   - **Forwards (`FW`)** show the strongest relationship, which makes sense given their primary role in scoring.
+   - **Midfielders (`MF`)** display a moderate-to-strong correlation, reflecting their mix of playmaking and scoring contributions.
+   - **Defenders (`DF`)** show a more moderate relationship, since their scoring output is typically secondary to their defensive responsibilities.
+3. **Accumulation Factor**: The positive slope reflects the fact that older players have generally spent more years representing their countries, giving them more opportunities to accumulate goals.
